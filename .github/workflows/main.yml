@@ -4,6 +4,9 @@ name: Build Chord Finder APK
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -12,6 +15,40 @@ jobs:
       - name: Checkout project
         uses: actions/checkout@v4
 
+      - name: Prepare Android project
+        id: project
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p extracted
+
+          ZIP_FILE=$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)
+
+          if [ -n "$ZIP_FILE" ]; then
+            unzip -q "$ZIP_FILE" -d extracted
+          fi
+
+          GRADLEW=$(find . -type f -name gradlew \
+            -not -path './.git/*' \
+            -not -path './.github/*' | head -n 1)
+
+          if [ -z "$GRADLEW" ]; then
+            echo "ERROR: gradlew not found in the repository or ZIP."
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          PROJECT_DIR=$(realpath "$PROJECT_DIR")
+
+          if [ ! -d "$PROJECT_DIR/app" ]; then
+            echo "ERROR: app directory not found beside gradlew."
+            exit 1
+          fi
+
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Android project: $PROJECT_DIR"
+
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
@@ -19,9 +56,10 @@ jobs:
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Build APK
+        working-directory: ${{ steps.project.outputs.dir }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
@@ -30,4 +68,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ChordFinder-APK
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
